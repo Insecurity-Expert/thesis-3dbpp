@@ -423,6 +423,7 @@ export default function VisualizationTab({
               planCheck={planCheck}
               showGaps={showGaps}
               shadeEmpty={shadeEmpty}
+              showLoadDistribution
               onInteract={() => { if (viewportOrientation !== "3D") setViewportOrientation("3D"); }}
             />
             </div>
