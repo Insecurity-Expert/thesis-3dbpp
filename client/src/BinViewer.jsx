@@ -11,6 +11,8 @@ import { isHeavy, RULE_COLOR, fmtNum } from './viewer/boxInfo';
 import { truckFrame } from './viewer/truckFrame';
 import { gapLines, gapLabel } from './viewer/gapView';
 import { entryOffset, ENTRY_SECONDS } from './viewer/entryMotion';
+import { playbackAction } from './viewer/playback';
+import LoadDistributionPanel, { DistributionPlanes } from './viewer/LoadDistributionPanel';
 
 // ── Per-item colour using golden-angle hue ("By box" mode) ──────────────────
 export function itemHSL(itemIdx) {
@@ -247,12 +249,12 @@ function GapLayer({ items, container, frame, L, H, showLines, shadeEmpty }) {
 }
 
 // ── Entry animation (motion in viewer/entryMotion.js) ───────────────────────
-function EntryMotion({ it, frame, H, progress, children }) {
+function EntryMotion({ it, frame, H, progress, direction, children }) {
   const ref = useRef();
   useFrame(() => {
-    if (ref.current) ref.current.position.set(...entryOffset(progress.current, it, frame, H));
+    if (ref.current) ref.current.position.set(...entryOffset(direction === -1 ? 1 - progress.current : progress.current, it, frame, H));
   });
-  return <group ref={ref} position={entryOffset(progress.current, it, frame, H)}>{children}</group>;
+  return <group ref={ref} position={entryOffset(direction === -1 ? 1 - progress.current : progress.current, it, frame, H)}>{children}</group>;
 }
 
 // Advances the moving box while playback runs (or a single step animates).
@@ -472,7 +474,7 @@ function CameraController({ orientation, target, H, camDist, totalWidth, D, fram
 export default function BinViewer({ result, placements: placementsProp, container: containerProp, binsUsed: binsUsedProp, showLabels, showGuides = true, running, orientation, resetTrigger, onResetView, onHoverItem, onInteract,
                                     colorMode = 'type', heavy = null, stops = [], highlightProblems = false, onSelectItem, selectedIdx = null, legend = null, pictureName = 'STACKR-3D-view',
                                     plan = null, planCheck = null, showGaps = false, shadeEmpty = false, onPlayStart,
-                                    shiftedIdxs = null, centerOfMassX = null, comBalanced = false }) {
+                                    shiftedIdxs = null, centerOfMassX = null, comBalanced = false, showLoadDistribution = false }) {
   // Parse container specs to numbers
   const container = useMemo(() => {
     const raw = result ? result.container : containerProp;
@@ -523,7 +525,9 @@ export default function BinViewer({ result, placements: placementsProp, containe
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState(1.0);
   const [isLooping, setIsLooping] = useState(false);
-  const [moving, setMoving] = useState(null);        // item_idx of the box coming in
+  const [moving, setMoving] = useState(null);        // { id, direction }
+  const [direction, setDirection] = useState(1);
+  const [distributionMode, setDistributionMode] = useState('off');
   const [stepAnim, setStepAnim] = useState(false);   // a single step forward animates too
   const progress = useRef(1);
 
@@ -533,26 +537,60 @@ export default function BinViewer({ result, placements: placementsProp, containe
     setCurrentStep(n);
     setMoving(null);
     setIsPlaying(false);
+    setStepAnim(false);
+    setDirection(1);
+    progress.current = 1;
   }, [ordered, n]);
 
-  // Bring box k (0-based in loading order) in through the door.
-  const bringIn = useCallback((k) => {
+  const startMove = useCallback((k, dir) => {
+    if (!ordered[k]) return;
     progress.current = 0;
-    setMoving(ordered[k].item_idx);
-    setCurrentStep(k + 1);
+    setMoving({ id: ordered[k].item_idx, direction: dir });
+    if (dir === 1) setCurrentStep(k + 1);
   }, [ordered]);
 
   useEffect(() => {
     if (!isPlaying || moving !== null) return;
-    if (currentStep < n) bringIn(currentStep);
-    else if (isLooping) setCurrentStep(0);
+    const action = playbackAction(currentStep, n, direction, isLooping);
+    if (action.kind === 'move') startMove(action.index, direction);
+    else if (action.kind === 'wrap') setCurrentStep(action.step);
     else setIsPlaying(false);
-  }, [isPlaying, moving, currentStep, n, isLooping, bringIn]);
+  }, [isPlaying, moving, currentStep, n, direction, isLooping, startMove]);
 
-  const finishMove = useCallback(() => { setMoving(null); setStepAnim(false); }, []);
+  const finishMove = useCallback(() => {
+    if (moving?.direction === -1) setCurrentStep(k => Math.max(0, k - 1));
+    setMoving(null);
+    setStepAnim(false);
+  }, [moving]);
   const stopAt = (k) => { setIsPlaying(false); setStepAnim(false); setMoving(null); progress.current = 1; setCurrentStep(k); };
-
+  const play = (dir) => {
+    if (!planOk || !n) return;
+    if (isPlaying && direction === dir) { setIsPlaying(false); return; }
+    if (moving && moving.direction !== dir) {
+      progress.current = Math.min(1 - 1e-6, 1 - progress.current);
+      setMoving({ ...moving, direction: dir });
+    } else if (!moving && dir === 1 && currentStep >= n) {
+      setCurrentStep(0);
+      onPlayStart && onPlayStart();
+    } else if (!moving && dir === -1 && currentStep === 0) {
+      return;
+    } else if (!moving && dir === 1 && currentStep === 0) {
+      onPlayStart && onPlayStart();
+    }
+    setDirection(dir);
+    setStepAnim(false);
+    setIsPlaying(true);
+  };
+  const step = (dir) => {
+    if (!planOk || moving || isPlaying) return;
+    const action = playbackAction(currentStep, n, dir, false);
+    if (action.kind !== 'move') return;
+    setDirection(dir);
+    setStepAnim(true);
+    startMove(action.index, dir);
+  };
   const visibleItems = useMemo(() => ordered.slice(0, currentStep), [ordered, currentStep]);
+  const settledItems = useMemo(() => visibleItems.filter(it => it.item_idx !== moving?.id), [visibleItems, moving]);
   const stepBox = currentStep > 0 ? ordered[currentStep - 1] : null;
   const hiddenByFilters = plan ? plan.steps.length - n : 0;
   const settled = currentStep === n && moving === null;
@@ -603,6 +641,7 @@ export default function BinViewer({ result, placements: placementsProp, containe
 
   return (
     <div style={{ width: '100%', borderRadius: 8, overflow: 'hidden' }}>
+      {showLoadDistribution && <LoadDistributionPanel mode={distributionMode} onChange={setDistributionMode} items={settledItems} width={L} height={H} binCount={binCount} moving={moving !== null} />}
       <div style={{ width: '100%', height: 'clamp(320px, calc(100dvh - 230px), 900px)', background: '#111827', position: 'relative' }}>
         <Canvas
           ref={canvasRef}
@@ -620,6 +659,7 @@ export default function BinViewer({ result, placements: placementsProp, containe
               <group key={binId} position={[offsetX, 0, 0]}>
                 <WireBox x={0} y={0} z={0} l={L} h={H} d={D} frontZ={frame.frontZ} />
                 {showGuides && <OrientationGuides L={L} H={H} D={D} frame={frame} />}
+                {showLoadDistribution && <DistributionPlanes mode={distributionMode} L={L} H={H} D={D} />}
                 {(showGaps || shadeEmpty) && settled && binId === 0 && (
                   <GapLayer items={binItems} container={container} frame={frame} L={L} H={H} showLines={showGaps} shadeEmpty={shadeEmpty} />
                 )}
@@ -647,8 +687,8 @@ export default function BinViewer({ result, placements: placementsProp, containe
                     onSelect={() => onSelectItem && onSelectItem(it)}
                   />
                   );
-                  return it.item_idx === moving
-                    ? <EntryMotion key={it.item_idx} it={it} frame={frame} H={H} progress={progress}>{box}</EntryMotion>
+                  return it.item_idx === moving?.id
+                    ? <EntryMotion key={it.item_idx} it={it} frame={frame} H={H} progress={progress} direction={moving.direction}>{box}</EntryMotion>
                     : box;
                 })}
               </group>
@@ -765,8 +805,8 @@ export default function BinViewer({ result, placements: placementsProp, containe
               {/* Playback Navigation Buttons (Middle) */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <button
-                  onClick={() => stopAt(Math.max(0, currentStep - 1))}
-                  disabled={currentStep === 0 || !planOk}
+                  onClick={() => step(-1)}
+                  disabled={currentStep === 0 || !planOk || moving !== null || isPlaying}
                   style={{
                     background: '#475569',
                     color: '#fff',
@@ -784,20 +824,18 @@ export default function BinViewer({ result, placements: placementsProp, containe
                 </button>
 
                 <button
-                  disabled={!planOk}
-                  onClick={() => {
-                    if (isPlaying) { setIsPlaying(false); return; }
-                    if (currentStep >= n && moving === null) {
-                      setCurrentStep(0);
-                      onPlayStart && onPlayStart();
-                    } else if (currentStep === 0) {
-                      onPlayStart && onPlayStart();
-                    }
-                    setStepAnim(false);
-                    setIsPlaying(true);
-                  }}
+                  disabled={!planOk || !n || (currentStep === 0 && moving === null)}
+                  onClick={() => play(-1)}
+                  title="Play backwards: boxes exit through the rear door"
+                  aria-label={isPlaying && direction === -1 ? 'Pause reverse playback' : 'Play in reverse'}
+                  style={{ background: isPlaying && direction === -1 ? '#ef4444' : '#475569', color: '#fff', border: 'none', borderRadius: 4, padding: '6px 10px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+                >{isPlaying && direction === -1 ? '⏸ Pause' : '◀ Reverse'}</button>
+                <button
+                  disabled={!planOk || !n}
+                  onClick={() => play(1)}
+                  aria-label={isPlaying && direction === 1 ? 'Pause forward playback' : 'Play forward'}
                   style={{
-                    background: isPlaying ? '#ef4444' : '#3b82f6',
+                    background: isPlaying && direction === 1 ? '#ef4444' : '#3b82f6',
                     color: '#fff',
                     border: 'none',
                     borderRadius: 4,
@@ -808,17 +846,12 @@ export default function BinViewer({ result, placements: placementsProp, containe
                     minWidth: 70,
                   }}
                 >
-                  {isPlaying ? '⏸ Pause' : '▶ Play'}
+                  {isPlaying && direction === 1 ? '⏸ Pause' : '▶ Play'}
                 </button>
 
                 <button
-                  onClick={() => {
-                    setIsPlaying(false);
-                    if (currentStep >= n) return;
-                    setStepAnim(true);
-                    bringIn(currentStep);
-                  }}
-                  disabled={currentStep === n || !planOk}
+                  onClick={() => step(1)}
+                  disabled={currentStep >= n || !planOk || moving !== null || isPlaying}
                   style={{
                     background: '#475569',
                     color: '#fff',
@@ -837,7 +870,7 @@ export default function BinViewer({ result, placements: placementsProp, containe
               </div>
 
               <span style={{ color: '#f1f5f9', fontSize: 12, whiteSpace: 'nowrap', fontWeight: 600 }}>
-                Step {currentStep} / {n}{stepBox && stepBox.stop !== undefined ? ` · Stop ${stepBox.stop}` : ''}
+                {moving?.direction === -1 ? 'Rewinding · ' : ''}Step {currentStep} / {n}{stepBox && stepBox.stop !== undefined ? ` · Stop ${stepBox.stop}` : ''}
                 {hiddenByFilters > 0 ? ` · ${hiddenByFilters} hidden by filters` : ''}
               </span>
             </div>
