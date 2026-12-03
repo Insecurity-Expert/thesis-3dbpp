@@ -245,15 +245,20 @@ function useStudyLoad(studyDoc) {
 }
 
 function Header({ studies, selectedStudyId, onSelectStudy, rep, loadKey, onLoad }) {
-  // No study picker on Results (Run History -> Studies opens another
-  // study); only a multi-load study needs this header, for the load picker.
-  if (!(rep && rep.loads.length > 1)) return null;
+  const completed = studies.filter(s => s.status === "done" || s.status === "imported");
   return (
-    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 18 }}>
-      {rep && rep.loads.length > 1 && (
-        <select className="form-input" style={{ width: "auto", paddingLeft: 12 }} value={loadKey} onChange={(e) => onLoad(Number(e.target.value))} aria-label="Which load">
-          {rep.loads.map((L, i) => <option key={i} value={i}>{L.instance_id === null ? "Your custom load" : `Test case ${L.instance_id}`}</option>)}
+    <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 18 }}>
+      <label>Study{" "}
+        <select className="form-input" style={{ width: "auto" }} aria-label="Select study"
+          value={selectedStudyId ?? ""} onChange={e => onSelectStudy(Number(e.target.value))}>
+          {!completed.some(s => Number(s.id) === Number(selectedStudyId)) && <option value="">Select completed study</option>}
+          {completed.map(s => <option key={s.id} value={s.id}>{s.name} · {s.n_runs ?? "?"} runs{ s.mode === "parallel" ? " · concurrent timing" : ""}</option>)}
         </select>
+      </label>
+      {rep && rep.loads.length > 1 && (
+        <label>Load{" "}<select className="form-input" style={{ width: "auto" }} value={loadKey} onChange={e => onLoad(Number(e.target.value))} aria-label="Which load">
+          {rep.loads.map((L, i) => <option key={i} value={i}>{L.instance_id === null ? "Your custom load" : `Test case ${L.instance_id}`}</option>)}
+        </select></label>
       )}
     </div>
   );
@@ -398,6 +403,12 @@ export default function ResultsPanel({ studies = [], selectedStudyId, onSelectSt
       </div>
 
       <ResultsTabs tab={tab} onChange={setTab} />
+      {(tab === "overall" || tab === "sp1") && load && (
+        <div className="ro-note" style={{ marginTop: 8 }}>
+          Compliant fill (M-1b): volume of boxes satisfying all C3–C6 as a percentage of total container volume.
+          {load.runs.some(r => r.compliant_su_pct == null) && " Not available for every run in this saved study. Restore M-1b from its original arrangements with tools/add_compliant_su.py; raw fill is not a substitute."}
+        </div>
+      )}
       {caption ? <div className="ro-caption">{caption}</div> : <div style={{ height: 18 }} />}
 
       {!rep && !repErr ? <SkeletonCards /> : load && (
