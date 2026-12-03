@@ -1,14 +1,13 @@
 import React, { useMemo } from 'react';
 import { loadDistribution } from './loadDistribution';
 import { fmtNum } from './boxInfo';
-const modes = [['off', 'Off'], ['halves', 'Left / right'], ['layers', 'Height layers']];
 const labels = { left: 'Left (x < midpoint)', right: 'Right (x ≥ midpoint)', lower: 'Lower third', middle: 'Middle third', upper: 'Upper third' };
-export default function LoadDistributionPanel({ mode, onChange, items, width, height, binCount, moving }) {
+export default function LoadDistributionPanel({ mode, items, width, height, binCount, moving }) {
   const stats = useMemo(() => mode === 'off' ? [] : Array.from({ length: binCount }, (_, bin) =>
     loadDistribution(items.filter(it => Number(it.bin_id ?? 0) === bin), width, height)), [mode, items, width, height, binCount]);
   return <section aria-label="Load distribution" style={{ padding: '10px 12px', border: '1px solid var(--border)', borderRadius: 8, marginBottom: 8, background: 'var(--bg-card)', color: 'var(--text-main)', fontSize: 13 }}>
     <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-      <strong>Load distribution (M-7)</strong><div className="tabs-inline">{modes.map(([k, name]) => <button key={k} type="button" aria-pressed={mode === k} className={mode === k ? 'active' : ''} onClick={() => onChange(k)}>{name}</button>)}</div>
+      <strong>{mode === 'halves' ? 'Left / right distribution' : 'Height layer distribution'} (M-7)</strong>
     </div>
     {mode !== 'off' && <>
       <div style={{ marginTop: 8, color: 'var(--text-dim)' }}>Visible, settled boxes only; filters and playback apply. {moving ? 'Moving box excluded. ' : ''}Assigned by box centre. Descriptive only — not dynamic vehicle stability.</div>
