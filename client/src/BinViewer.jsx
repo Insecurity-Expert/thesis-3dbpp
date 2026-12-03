@@ -474,7 +474,7 @@ function CameraController({ orientation, target, H, camDist, totalWidth, D, fram
 export default function BinViewer({ result, placements: placementsProp, container: containerProp, binsUsed: binsUsedProp, showLabels, showGuides = true, running, orientation, resetTrigger, onResetView, onHoverItem, onInteract,
                                     colorMode = 'type', heavy = null, stops = [], highlightProblems = false, onSelectItem, selectedIdx = null, legend = null, pictureName = 'STACKR-3D-view',
                                     plan = null, planCheck = null, showGaps = false, shadeEmpty = false, onPlayStart,
-                                    shiftedIdxs = null, centerOfMassX = null, comBalanced = false, showLoadDistribution = false }) {
+                                    shiftedIdxs = null, centerOfMassX = null, comBalanced = false, distributionMode = 'off' }) {
   // Parse container specs to numbers
   const container = useMemo(() => {
     const raw = result ? result.container : containerProp;
@@ -527,7 +527,6 @@ export default function BinViewer({ result, placements: placementsProp, containe
   const [isLooping, setIsLooping] = useState(false);
   const [moving, setMoving] = useState(null);        // { id, direction }
   const [direction, setDirection] = useState(1);
-  const [distributionMode, setDistributionMode] = useState('off');
   const [stepAnim, setStepAnim] = useState(false);   // a single step forward animates too
   const progress = useRef(1);
 
@@ -641,7 +640,6 @@ export default function BinViewer({ result, placements: placementsProp, containe
 
   return (
     <div style={{ width: '100%', borderRadius: 8, overflow: 'hidden' }}>
-      {showLoadDistribution && <LoadDistributionPanel mode={distributionMode} onChange={setDistributionMode} items={settledItems} width={L} height={H} binCount={binCount} moving={moving !== null} />}
       <div style={{ width: '100%', height: 'clamp(320px, calc(100dvh - 230px), 900px)', background: '#111827', position: 'relative' }}>
         <Canvas
           ref={canvasRef}
@@ -659,7 +657,7 @@ export default function BinViewer({ result, placements: placementsProp, containe
               <group key={binId} position={[offsetX, 0, 0]}>
                 <WireBox x={0} y={0} z={0} l={L} h={H} d={D} frontZ={frame.frontZ} />
                 {showGuides && <OrientationGuides L={L} H={H} D={D} frame={frame} />}
-                {showLoadDistribution && <DistributionPlanes mode={distributionMode} L={L} H={H} D={D} />}
+                {distributionMode !== 'off' && <DistributionPlanes mode={distributionMode} L={L} H={H} D={D} />}
                 {(showGaps || shadeEmpty) && settled && binId === 0 && (
                   <GapLayer items={binItems} container={container} frame={frame} L={L} H={H} showLines={showGaps} shadeEmpty={shadeEmpty} />
                 )}
@@ -700,13 +698,22 @@ export default function BinViewer({ result, placements: placementsProp, containe
           <OrbitControls makeDefault target={target} onStart={onInteract} />
         </Canvas>
 
+        {distributionMode !== 'off' && (
+          <div style={{ position: 'absolute', top: 12, right: 12, width: 'min(330px, calc(100% - 24px))', zIndex: 5, maxHeight: '55%', overflowY: 'auto' }}
+            onPointerDown={e => e.stopPropagation()} onWheel={e => e.stopPropagation()}>
+            <LoadDistributionPanel mode={distributionMode} items={settledItems} width={L} height={H} binCount={binCount} moving={moving !== null} />
+          </div>
+        )}
+
         {/* Playback Controls Overlay */}
         {!running && (
           <div
             style={{
               position: 'absolute',
               bottom: 16,
-              right: 12,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              boxSizing: 'border-box',
               background: 'rgba(15, 23, 42, 0.9)',
               border: '1px solid #334155',
               borderRadius: 8,

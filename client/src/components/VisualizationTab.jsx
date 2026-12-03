@@ -82,6 +82,7 @@ export default function VisualizationTab({
   const [showGuides, setShowGuides] = useState(true);   // rear door / front wall / depth arrow
   const [showGaps, setShowGaps] = useState(false);       // dimension lines across significant gaps
   const [shadeEmpty, setShadeEmpty] = useState(false);   // translucent blocks over significant gaps
+  const [distributionMode, setDistributionMode] = useState("off");
   const [selectedStop, setSelectedStop] = useState("All");
   const [colorMode, setColorMode] = useState("type");
   const [hovered, setHovered] = useState(null);
@@ -307,6 +308,14 @@ export default function VisualizationTab({
             </div>
 
             <div>
+              <label htmlFor="viewer-distribution" style={CAPTION}>Load distribution (M-7)</label>
+              <select id="viewer-distribution" className="form-input" style={{ width: "100%" }} value={distributionMode} onChange={e => setDistributionMode(e.target.value)}>
+                <option value="off">Off</option>
+                <option value="halves">Left / right</option>
+                <option value="layers">Height layers</option>
+              </select>
+            </div>
+            <div>
               <label style={CAPTION}>Stop</label>
               <select className="form-input" style={{ width: "100%" }} value={selectedStop} onChange={(e) => setSelectedStop(e.target.value)}>
                 <option value="All">All stops</option>
@@ -423,7 +432,7 @@ export default function VisualizationTab({
               planCheck={planCheck}
               showGaps={showGaps}
               shadeEmpty={shadeEmpty}
-              showLoadDistribution
+              distributionMode={distributionMode}
               onInteract={() => { if (viewportOrientation !== "3D") setViewportOrientation("3D"); }}
             />
             </div>
